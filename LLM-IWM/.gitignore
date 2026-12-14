@@ -1,0 +1,14 @@
+data/**/*.csv
+data/**/*.txt
+data/**/*.zip
+checkpoints/
+output/
+results/
+pretrained/
+*.pth
+*.pt
+*.pkl
+*.jsonl
+__pycache__/
+*.pyc
+.vscode/
