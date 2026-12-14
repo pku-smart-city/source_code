@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 from dateutil import parser as dt_parser
 
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-os.environ["CUDA_VISIBLE_DEVICES"] = "3"
+# Physical GPUs 0-3. Callers can set CUDA_VISIBLE_DEVICES before import.
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0,1,2,3")
 case_num = 36000
 
 def parse_time(time_str):
@@ -144,6 +145,12 @@ def readTest(filePath):
                 recents[trajectory].append(targets[trajectory])
             targets[trajectory] = (i, time_str)
 
+    for trajectory, target in list(targets.items()):
+        sequence = list(recents.get(trajectory, [])) + [target]
+        sequence.sort(key=lambda item: parse_time(item[1]))
+        recents[trajectory] = sequence[:-1]
+        targets[trajectory] = sequence[-1]
+
     return recents, pois, targets, traj2u
 
 def getData(datasetName, few_shot_days):
@@ -178,6 +185,12 @@ if __name__ == '__main__':
     parser.add_argument('-m', '--model', type=str, help='The model to be run.', required=True)
     parser.add_argument('-d', '--datasetName', type=str, choices=['nyc', 'tky'], default='nyc', help='nyc/tky')
     parser.add_argument('--few_shot_days', type=int, default=None, help='Number of days for few-shot learning')
+    parser.add_argument('--seed', type=int, required=True, help='Integer seed. Time-based seeds are rejected.')
+    parser.add_argument('--protocol', type=str, choices=['full', 'sampled'], default='full')
+    parser.add_argument('--ablation', type=str, default='full',
+                        choices=['full', 'hist_only', 'equal_weight', 'no_distance', 'no_llm_mix',
+                                 'no_intent_input', 'no_hgnn', 'no_fine_gru'])
+    parser.add_argument('--epochs', type=int, default=50)
     args = parser.parse_args()
 
     data = getData(args.datasetName, args.few_shot_days)
@@ -189,7 +202,7 @@ if __name__ == '__main__':
 
     if args.model == 'LLMiwm':
         from models.LLMiwm import LLMiwm
-        model = LLMiwm()
+        model = LLMiwm(seed=args.seed, protocol=args.protocol, ablation=args.ablation, epochs=args.epochs)
     else:
         raise NotImplementedError
 
@@ -197,7 +210,8 @@ if __name__ == '__main__':
 
     results_str = 'ACC@1: {:.4f}, ACC@5: {:.4f}, ACC@10: {:.4f}, MRR: {:.4f}'.format(results[0], results[1], results[2], results[3])
 
-    resultPath = './results/{}_{}_{}.txt'.format(args.model, args.datasetName, fs_str)
+    resultPath = './results/{}_{}_{}_{}_{}_seed{}.txt'.format(
+        args.model, args.datasetName, fs_str, args.ablation, args.protocol, args.seed)
     os.makedirs('./results', exist_ok=True)
     with open(resultPath, 'w') as file:
         file.write(results_str)
